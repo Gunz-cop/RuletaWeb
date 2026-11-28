@@ -1,0 +1,116 @@
+# Seguridad aplicada
+
+Registro vivo de los controles de seguridad que **ya están aplicados** en `decidelo.app`, para no repetir la auditoría cada vez que alguien pregunte «¿qué tenemos?». Se consulta aquí primero; solo se va a Cloudflare o al código para confirmar un dato dudoso.
+
+- **Referencia:** OWASP ASVS 5.0. Los capítulos se citan de forma orientativa; todavía no hay una matriz formal requisito por requisito.
+- **Alcance:** este repo (sitio estático y Worker `azares`) y la zona `decidelo.app` de Cloudflare.
+- **Regla de mantenimiento:** quien cambie un control (en el repo o en la zona) actualiza la tabla y la fecha en la misma tarea. Lo no comprobado va en «Sin verificar», nunca en las tablas de arriba.
+- **Última revisión completa:** 2026-11-28. Origen: lectura del código y de la API de Cloudflare ese día.
+
+## 1. Zona de Cloudflare (`decidelo.app`)
+
+Se cambia en el panel o por la API, no en el repo. Valores leídos de la API el 2026-11-28.
+
+| Control | Estado | ASVS (orientativo) |
+| --- | --- | --- |
+| Modo SSL/TLS | Full (strict). Estaba en Flexible; cambiado el 2026-11-28 | Comunicaciones |
+| Always Use HTTPS | Activado | Comunicaciones |
+| TLS mínimo | 1.2. Estaba en 1.0; cambiado el 2026-11-28. TLS 1.3 activo | Comunicaciones |
+| Automatic HTTPS Rewrites | Activado | Comunicaciones |
+| Encrypted Client Hello | Activado | Comunicaciones |
+| HSTS | Lo envía el repo (`public/_headers`), no el ajuste de la zona. Hoy sin `includeSubDomains` (ver pendientes) | Comunicaciones |
+| DNSSEC | Activado el 2026-11-28 (de `disabled` a `pending`). El dominio está en Cloudflare Registrar, que publica el registro DS solo. **Confirmar que pasó a `active`** | Configuración |
+| Reglas gestionadas del WAF (conjunto gratuito) | Activas | Configuración |
+| Protección DDoS de capa 7 | Activa | Disponibilidad |
+| Normalización de peticiones | Activa | Validación |
+| Browser Integrity Check | Activado | Configuración |
+| Nivel de seguridad | Medio | Configuración |
+| Dominios del Worker | `decidelo.app` y `www.decidelo.app` apuntan al Worker `azares` (dominios personalizados; el tráfico no sale de Cloudflare) | Configuración |
+| `www` | Redirige con 301 a `https://decidelo.app/` | Configuración |
+| Correo: SPF, DKIM y DMARC | SPF y DKIM de Email Routing; DMARC `p=reject` | Configuración |
+
+## 2. Worker y despliegue (en el repo)
+
+| Control | Dónde | Estado |
+| --- | --- | --- |
+| `run_worker_first: ["/api/*"]`: solo `/api/*` pasa por el Worker; el resto sale de `dist/` | `wrangler.jsonc` | Aplicado |
+| Registro de peticiones del Worker | `wrangler.jsonc` (`observability`) | Activado |
+| Despliegue solo desde `main` por Cloudflare; el CI de GitHub solo avisa y no despliega | `AGENTS.md` §3 | Aplicado |
+| El nombre del Worker (`azares`) no se cambia: está atado al dominio | `wrangler.jsonc` | Regla vigente |
+| URL `workers.dev` y vistas previas | `wrangler.jsonc` no los desactiva (`workers_dev` y `preview_urls` sin definir) | **Pendiente** (ver §7) |
+
+## 3. Cabeceras de seguridad (en el repo)
+
+Definidas en `public/_headers` para todas las rutas. Hoy no hay una prueba que las vigile.
+
+| Cabecera | Valor |
+| --- | --- |
+| `Strict-Transport-Security` | `max-age=31536000` (sin `includeSubDomains` ni `preload`) |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `SAMEORIGIN` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | Cámara, micrófono, geolocalización y pagos desactivados |
+| `Content-Security-Policy` | **No definida** (ver §7) |
+
+## 4. El Impostor: la única parte con servidor (`/api/impostor/salas`)
+
+Controles confirmados en `worker/index.js` y `worker/sala.js`. Detalle de protocolo en [`sdd-impostor.md`](sdd-impostor.md).
+
+| Control | Estado |
+| --- | --- |
+| Sin cuentas: ningún dato personal; solo un nombre de jugador normalizado | Por diseño |
+| Límite por IP al crear salas (10 por minuto) y al abrir WebSockets (60 por minuto), con respuesta 429 | Aplicado |
+| El código de sala lo elige el servidor (aleatorio) y se normaliza antes de usarlo | Aplicado |
+| Cada jugador entra con un token propio; las reconexiones se validan con ese token | Aplicado |
+| Cada jugador recibe solo su vista (`vistaPara`); el estado completo (roles y tokens) no se difunde | Aplicado |
+| Tamaño máximo de mensaje 2048 caracteres; mensajes mal formados se ignoran | Aplicado |
+| Límite de ritmo de mensajes y máximo de 64 sockets por sala | Aplicado |
+| La sala se borra sola a las 6 horas sin actividad (alarma del Durable Object) | Aplicado |
+| El servidor no decide reglas del juego; solo guarda y reenvía | Por diseño |
+
+## 5. Datos, privacidad y cadena de suministro
+
+| Control | Estado |
+| --- | --- |
+| Resto del sitio: HTML estático sin formularios ni base de datos | Por diseño |
+| Dependencias de producción: solo `astro` y `@astrojs/sitemap`. Los avisos de `npm audit` (`svgo`, `miniflare`) son de build y no llegan al navegador; no se usa `audit fix --force` (`AGENTS.md` §5) | Aceptado y documentado |
+| CI en GitHub Actions (`ci.yml`): `npm test` y `npm run test:estado` | Aplicado |
+| `package-lock.json` versionado | Aplicado |
+| Dependabot (`.github/dependabot.yml`) | **No existe** |
+
+## 6. Cambios de esta revisión (2026-11-28)
+
+- SSL de Flexible a Full (strict). Comprobado antes: no hay registros que apunten a servidores externos; `decidelo.app` y `www` son dominios del Worker.
+- TLS mínimo de 1.0 a 1.2.
+- DNSSEC activado (`pending`, a la espera del DS).
+- Comprobado después: `https://decidelo.app` responde 200, `www` redirige con 301 y `http://` redirige con 301.
+
+## 7. Pendientes
+
+Ordenados por valor frente a esfuerzo. Al resolver uno, se mueve a la tabla que corresponda con su fecha.
+
+1. Confirmar que DNSSEC pasó a `active` y anotar la fecha.
+2. **Comprobar el `Origin` en el WebSocket del Impostor.** Hoy `worker/index.js` no lo valida, así que una página de otro sitio podría abrir el socket desde el navegador de un visitante. El impacto es bajo (no hay cuentas ni cookies), pero conviene cerrarlo. Cambio de código.
+3. Añadir `includeSubDomains` a HSTS si todos los subdominios usan HTTPS (hoy solo hay `www`, que redirige). Cambio en `_headers`.
+4. Definir una CSP (hoy no hay). Cambio de código; hay que contar con los scripts en línea de Astro.
+5. Decidir si se desactivan `workers_dev` y `preview_urls` para no tener una copia en otra dirección. Cuidado: el nombre `azares` está atado al dominio.
+6. Añadir Dependabot y un paso de revisión de dependencias al CI.
+7. Una prueba que vigile las cabeceras de `_headers`, como la de CR7.
+8. Reglas personalizadas en la zona (por ejemplo, límite de peticiones adicional sobre `/api/*`). Hoy no hay ninguna.
+
+## Sin verificar
+
+No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
+
+- Aplicaciones y políticas de Cloudflare Access (el token no mostró ese permiso).
+- Reglas del WAF a nivel de cuenta y ajustes de Bot Fight Mode.
+- Revisión línea por línea de `worker/sala.js` y de la lógica de `src/scripts/impostor-logica.js`.
+- Si existe una URL `azares.<cuenta>.workers.dev` activa.
+- Protección de la rama `main` y accesos al repositorio en GitHub.
+- Escaneo completo (ASVS por requisito, pruebas de intrusión o análisis de dependencias). Está por decidir si se hace.
+
+## Historial
+
+| Fecha | Cambio |
+| --- | --- |
+| 2026-11-28 | Primera versión. SSL a strict, TLS mínimo 1.2 y DNSSEC activado (pendiente de confirmar). |

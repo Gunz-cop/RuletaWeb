@@ -329,6 +329,14 @@ dependencias de producción son `astro` y `@astrojs/sitemap`, y el resultado
 del build es HTML estático. No fuerces `npm audit fix --force`: rompería
 Astro sin ganar seguridad real.
 
+### 5 bis. Seguridad: consulta primero el registro
+
+[`docs/seguridad-aplicada.md`](docs/seguridad-aplicada.md) es el registro de los
+controles ya aplicados (zona de Cloudflare, cabeceras, Worker del Impostor,
+cadena de suministro) y de lo pendiente. Responde desde ahí antes de releer
+Cloudflare o el código, y actualízalo en la misma tarea cuando cambies un
+control. Lo no comprobado va en «Sin verificar».
+
 ### 6. Lógica de las herramientas (JS)
 
 Implementación de referencia: `src/scripts/moneda.js`. Cada herramienta
