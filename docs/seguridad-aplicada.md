@@ -18,7 +18,7 @@ Se cambia en el panel o por la API, no en el repo. Valores leídos de la API el 
 | TLS mínimo | 1.2. Estaba en 1.0; cambiado el 2026-11-28. TLS 1.3 activo | Comunicaciones |
 | Automatic HTTPS Rewrites | Activado | Comunicaciones |
 | Encrypted Client Hello | Activado | Comunicaciones |
-| HSTS | Lo envía el repo (`public/_headers`), no el ajuste de la zona. Hoy sin `includeSubDomains` (ver pendientes) | Comunicaciones |
+| HSTS | Lo envía el repo (`public/_headers`), no el ajuste de la zona. La rama de implementación añade `includeSubDomains` (ver §3) | Comunicaciones |
 | DNSSEC | Activado el 2026-11-28 (de `disabled` a `pending`). El dominio está en Cloudflare Registrar, que publica el registro DS solo. **Confirmar que pasó a `active`** | Configuración |
 | Reglas gestionadas del WAF (conjunto gratuito) | Activas | Configuración |
 | Protección DDoS de capa 7 | Activa | Disponibilidad |
@@ -45,12 +45,14 @@ Definidas en `public/_headers` para todas las rutas. Hoy no hay una prueba que l
 
 | Cabecera | Valor |
 | --- | --- |
-| `Strict-Transport-Security` | `max-age=31536000` (sin `includeSubDomains` ni `preload`) |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`. **2026-11-28 · pendiente de auditoría** |
 | `X-Content-Type-Options` | `nosniff` |
 | `X-Frame-Options` | `SAMEORIGIN` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `Permissions-Policy` | Cámara, micrófono, geolocalización y pagos desactivados |
 | `Content-Security-Policy` | **No definida** (ver §7) |
+
+El inventario de zona del 2026-11-28 identifica a `www` como único subdominio. Una comprobación pública por HTTPS el mismo día devolvió 200 para el dominio raíz y 301 para `www`, con destino `https://decidelo.app/`.
 
 ## 4. El Impostor: la única parte con servidor (`/api/impostor/salas`)
 
@@ -58,6 +60,7 @@ Controles confirmados en `worker/index.js` y `worker/sala.js`. Detalle de protoc
 
 | Control | Estado |
 | --- | --- |
+| Lista de orígenes para crear salas y abrir WebSockets en `worker/index.js` | Solo `https://decidelo.app` y `https://www.decidelo.app`. **2026-11-28 · pendiente de auditoría** |
 | Sin cuentas: ningún dato personal; solo un nombre de jugador normalizado | Por diseño |
 | Límite por IP al crear salas (10 por minuto) y al abrir WebSockets (60 por minuto), con respuesta 429 | Aplicado |
 | El código de sala lo elige el servidor (aleatorio) y se normaliza antes de usarlo | Aplicado |
@@ -68,6 +71,8 @@ Controles confirmados en `worker/index.js` y `worker/sala.js`. Detalle de protoc
 | La sala se borra sola a las 6 horas sin actividad (alarma del Durable Object) | Aplicado |
 | El servidor no decide reglas del juego; solo guarda y reenvía | Por diseño |
 
+Los navegadores envían `Origin` al abrir el WebSocket y al hacer el POST de creación. Ambas rutas devuelven 403 si falta la cabecera o el valor queda fuera de la lista. Los clientes de línea de comandos deben enviarla explícitamente. `npm run preview:cf` arranca Wrangler en local con `IMPOSTOR_DESARROLLO=1` y permite `http://localhost:<puerto>`. Abre la vista previa con `localhost` en el navegador.
+
 ## 5. Datos, privacidad y cadena de suministro
 
 | Control | Estado |
@@ -76,6 +81,9 @@ Controles confirmados en `worker/index.js` y `worker/sala.js`. Detalle de protoc
 | Dependencias de producción: solo `astro` y `@astrojs/sitemap`. Los avisos de `npm audit` (`svgo`, `miniflare`) son de build y no llegan al navegador; no se usa `audit fix --force` (`AGENTS.md` §5) | Aceptado y documentado |
 | CI en GitHub Actions (`ci.yml`): `npm test` y `npm run test:estado` | Aplicado |
 | `package-lock.json` versionado | Aplicado |
+| Verificación TLS en el script manual `scripts/google-indexing.js` | Eliminada la asignación que desactivaba la verificación de Node. **2026-11-28 · pendiente de auditoría** |
+| Exclusión de `service-account.json` | Añadida a `.gitignore`. `git ls-files` no encontró archivos versionados con ese nombre. **2026-11-28 · pendiente de auditoría** |
+| Límites de importación XLSX en Amigo Secreto | Máximo de 1024 entradas y 20 MiB de tamaño sin comprimir acumulado en el directorio central. Se cancela el flujo si supera el tamaño declarado de la entrada. El error usa el aviso existente que sugiere guardarlo como CSV. **2026-11-28 · pendiente de auditoría** |
 | Dependabot (`.github/dependabot.yml`) | **No existe** |
 
 ## 6. Cambios de esta revisión (2026-11-28)
@@ -90,16 +98,11 @@ Controles confirmados en `worker/index.js` y `worker/sala.js`. Detalle de protoc
 Ordenados por valor frente a esfuerzo. Al resolver uno, se mueve a la tabla que corresponda con su fecha.
 
 1. Confirmar que DNSSEC pasó a `active` y anotar la fecha.
-2. **Comprobar el `Origin` en el WebSocket del Impostor.** Hoy `worker/index.js` no lo valida, así que una página de otro sitio podría abrir el socket desde el navegador de un visitante. El impacto es bajo (no hay cuentas ni cookies), pero conviene cerrarlo. Cambio de código.
-3. Añadir `includeSubDomains` a HSTS si todos los subdominios usan HTTPS (hoy solo hay `www`, que redirige). Cambio en `_headers`.
-4. Definir una CSP (hoy no hay). Cambio de código; hay que contar con los scripts en línea de Astro.
-5. Decidir si se desactivan `workers_dev` y `preview_urls` para no tener una copia en otra dirección. Cuidado: el nombre `azares` está atado al dominio.
-6. Añadir Dependabot y un paso de revisión de dependencias al CI.
-7. Una prueba que vigile las cabeceras de `_headers`, como la de CR7.
-8. Reglas personalizadas en la zona (por ejemplo, límite de peticiones adicional sobre `/api/*`). Hoy no hay ninguna.
-10. **Quitar `NODE_TLS_REJECT_UNAUTHORIZED = '0'` de `scripts/google-indexing.js`** (prioridad media; el script es manual). Si falla por certificados, arreglar el origen del problema (certificado de la red o proxy) y no desactivar la verificación.
-11. **Añadir `service-account.json` al `.gitignore`** (prioridad media, cambio de una línea). Si algún día se subió, la clave debe considerarse comprometida y rotarse.
-9. **Tope de tamaño al descomprimir el `.xlsx`** (por ejemplo, 20 MB descomprimido y límite de entradas del ZIP) en `amigo-secreto-xlsx.js`. Prioridad baja: solo afecta a quien abre el archivo.
+2. Definir una CSP (hoy no hay). Cambio de código; hay que contar con los scripts en línea de Astro.
+3. Decidir si se desactivan `workers_dev` y `preview_urls` para no tener una copia en otra dirección. Cuidado: el nombre `azares` está atado al dominio.
+4. Añadir Dependabot y un paso de revisión de dependencias al CI.
+5. Una prueba que vigile las cabeceras de `_headers`, como la de CR7.
+6. Reglas personalizadas en la zona (por ejemplo, límite de peticiones adicional sobre `/api/*`). Hoy no hay ninguna.
 
 ## XML y XXE (revisado 2026-11-28)
 
@@ -108,9 +111,6 @@ Ordenados por valor frente a esfuerzo. Al resolver uno, se mueve a la tabla que 
 | Dónde | Qué hace | Riesgo |
 | --- | --- | --- |
 | `src/scripts/amigo-secreto-xlsx.js` | Lee un `.xlsx` que la persona elige (un ZIP con XML) y lo analiza con `DOMParser` en **su propio navegador**; toma tres columnas de la primera hoja | **Bajo.** Los navegadores no resuelven entidades externas, así que no hay XXE. Los textos se pintan con `textContent`, no con `innerHTML` (regla del proyecto), así que no hay XSS |
-| Mismo archivo, función `inflar` | Descomprime con `DecompressionStream` **sin tope de tamaño** | **Bajo.** Un ZIP malicioso ("bomba de descompresión") podría agotar la memoria de la pestaña de quien lo abre. Solo afecta a quien elige ese archivo |
-
-Mejora anotada en §7 (pendiente de código, prioridad baja).
 
 **Cloudflare:** no hay un ajuste gratuito que configure parsers de XML. XXE se evita en el parser. En este repo no hace falta una regla de zona, porque ningún endpoint acepta XML.
 
@@ -120,13 +120,16 @@ Mejora anotada en §7 (pendiente de código, prioridad baja).
 
 | Dónde | Qué hace | Riesgo |
 | --- | --- | --- |
-| `scripts/google-indexing.js` (`npm run index`, manual; no corre en el build ni en el CI) | Firma a mano un JWT RS256 con la clave de una cuenta de servicio de Google para avisar a la API de indexación | **Medio. El script desactiva la verificación TLS:** `process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'`. Con eso, quien intercepte la conexión podría robar el token o hacerse pasar por Google. Debe quitarse |
-| Credencial | Se lee de `service-account.json` o de las variables `GOOGLE_CLIENT_EMAIL` y `GOOGLE_PRIVATE_KEY` (también carga un `.env`) | `.env*` está en `.gitignore`, pero **`service-account.json` no lo está**. Hoy no está versionado (comprobado con `git ls-files`), pero un `git add -A` lo subiría. Añadirlo al `.gitignore` |
+| `scripts/google-indexing.js` (`npm run index`, manual; no corre en el build ni en el CI) | Firma a mano un JWT RS256 con la clave de una cuenta de servicio de Google para avisar a la API de indexación | El script usa la verificación TLS de Node (ver §5) |
+| Credencial | Se lee de `service-account.json` o de las variables `GOOGLE_CLIENT_EMAIL` y `GOOGLE_PRIVATE_KEY` (también carga un `.env`) | `.env*` y `service-account.json` están en `.gitignore` (ver §5) |
 
 ## Sin verificar
 
 No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 
+- Inventario DNS actual de la zona por consulta directa. Para HSTS se usó el inventario registrado y se comprobó el HTTPS público de los dos hosts conocidos.
+- Llamada autenticada a la API de indexación de Google con la verificación TLS de Node.
+- Cabecera HSTS nueva en producción y prueba manual de la sala con dos navegadores.
 - Aplicaciones y políticas de Cloudflare Access (el token no mostró ese permiso).
 - Reglas del WAF a nivel de cuenta y ajustes de Bot Fight Mode.
 - Revisión línea por línea de `worker/sala.js` y de la lógica de `src/scripts/impostor-logica.js`.
@@ -141,3 +144,4 @@ No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 | 2026-11-28 | Primera versión. SSL a strict, TLS mínimo 1.2 y DNSSEC activado (pendiente de confirmar). |
 | 2026-11-28 | Añadida la revisión de XML y XXE. |
 | 2026-11-28 | Anotado el uso de JWT de salida y la verificación TLS desactivada en `google-indexing.js`. |
+| 2026-11-28 | Implementados los controles de Origin, TLS de indexación, exclusión de la credencial, límites de XLSX y HSTS con `includeSubDomains`. Pendientes de auditoría. |
