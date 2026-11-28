@@ -8,11 +8,33 @@
 // DecompressionStream (por debajo de Chrome 103 / iOS 16.4) lanza un error
 // que la página traduce a «guárdalo como CSV».
 
-async function inflar(bytes) {
+const MAX_BYTES_ZIP = 20 * 1024 * 1024;
+const MAX_ENTRADAS_ZIP = 1024;
+
+async function inflar(bytes, tamSinComprimir) {
   if (typeof DecompressionStream === 'undefined') throw new Error('sin-descompresion');
   const ds = new DecompressionStream('deflate-raw');
   const stream = new Blob([bytes]).stream().pipeThrough(ds);
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const lector = stream.getReader();
+  const salida = new Uint8Array(tamSinComprimir);
+  let leidos = 0;
+  try {
+    while (true) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      // El tamaño del directorio central también puede estar manipulado.
+      if (value.byteLength > salida.length - leidos) {
+        await lector.cancel();
+        throw new Error('zip-tamaño');
+      }
+      salida.set(value, leidos);
+      leidos += value.byteLength;
+    }
+  } finally {
+    lector.releaseLock();
+  }
+  if (leidos !== tamSinComprimir) throw new Error('zip-tamaño');
+  return salida;
 }
 
 function entradas(buf) {
@@ -23,17 +45,22 @@ function entradas(buf) {
   }
   if (fin < 0) throw new Error('no-es-zip');
   const total = v.getUint16(fin + 10, true);
+  if (total > MAX_ENTRADAS_ZIP) throw new Error('zip-tamaño');
   let p = v.getUint32(fin + 16, true);
+  let bytesSinComprimir = 0;
   const out = new Map();
   const dec = new TextDecoder();
   for (let k = 0; k < total; k++) {
     if (v.getUint32(p, true) !== 0x02014b50) throw new Error('zip-dañado');
     const metodo = v.getUint16(p + 10, true);
     const tam = v.getUint32(p + 20, true);
+    const tamSinComprimir = v.getUint32(p + 24, true);
+    bytesSinComprimir += tamSinComprimir;
+    if (bytesSinComprimir > MAX_BYTES_ZIP) throw new Error('zip-tamaño');
     const ln = v.getUint16(p + 28, true), le = v.getUint16(p + 30, true), lc = v.getUint16(p + 32, true);
     const local = v.getUint32(p + 42, true);
     const nombre = dec.decode(buf.subarray(p + 46, p + 46 + ln));
-    out.set(nombre, { metodo, tam, local });
+    out.set(nombre, { metodo, tam, tamSinComprimir, local });
     p += 46 + ln + le + lc;
   }
   return out;
@@ -43,7 +70,8 @@ async function leerArchivo(buf, e) {
   const v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const ini = e.local + 30 + v.getUint16(e.local + 26, true) + v.getUint16(e.local + 28, true);
   const datos = buf.subarray(ini, ini + e.tam);
-  const bytes = e.metodo === 0 ? datos : await inflar(datos);
+  if (e.metodo === 0 && datos.byteLength !== e.tamSinComprimir) throw new Error('zip-tamaño');
+  const bytes = e.metodo === 0 ? datos : await inflar(datos, e.tamSinComprimir);
   return new TextDecoder().decode(bytes);
 }
 
