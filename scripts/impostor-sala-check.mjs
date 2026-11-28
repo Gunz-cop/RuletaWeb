@@ -27,6 +27,7 @@ if (!existsSync('dist')) {
 }
 
 const PUERTO = 8790 + Math.floor(Math.random() * 90);
+const ORIGEN = `http://localhost:${PUERTO}`;
 const BASE = `http://127.0.0.1:${PUERTO}`;
 const persistencia = mkdtempSync(join(tmpdir(), 'impostor-wrangler-'));
 const fallos = [];
@@ -34,7 +35,7 @@ const check = (ok, msg) => { if (!ok) fallos.push(msg); };
 
 const wrangler = spawn(
   'npx',
-  ['wrangler', 'dev', '--local', '--port', String(PUERTO), '--ip', '127.0.0.1', '--persist-to', persistencia],
+  ['wrangler', 'dev', '--local', '--var', 'IMPOSTOR_DESARROLLO:1', '--port', String(PUERTO), '--ip', '127.0.0.1', '--persist-to', persistencia],
   {
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', CI: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -80,7 +81,7 @@ class Jugador {
 
   abrir() {
     return new Promise((resolver, rechazar) => {
-      this.ws = new WebSocket(`ws://127.0.0.1:${PUERTO}/api/impostor/salas/${this.codigo}/ws`);
+      this.ws = new WebSocket(`ws://127.0.0.1:${PUERTO}/api/impostor/salas/${this.codigo}/ws`, { headers: { origin: ORIGEN } });
       this.ws.addEventListener('open', () => {
         this.enviar({ t: 'hola', nombre: this.nombre, token: this.token });
         resolver(this);
@@ -122,13 +123,13 @@ async function principal() {
   }
 
   // La sala y los límites del endpoint
-  const mala = await fetch(`${BASE}/api/impostor/salas`, { method: 'POST', body: JSON.stringify({ nombre: '   ' }) });
+  const mala = await fetch(`${BASE}/api/impostor/salas`, { method: 'POST', headers: { origin: ORIGEN }, body: JSON.stringify({ nombre: '   ' }) });
   check(mala.status === 400, 'crear sala sin nombre debería dar 400');
   check((await fetch(`${BASE}/api/impostor/salas`)).status === 405, 'GET a /salas debería dar 405');
   const noWs = await fetch(`${BASE}/api/impostor/salas/ABCDE/ws`);
   check(noWs.status === 426, 'sin Upgrade debería dar 426');
 
-  const creada = await (await fetch(`${BASE}/api/impostor/salas`, { method: 'POST', body: JSON.stringify({ nombre: 'Anfitriona' }) })).json();
+  const creada = await (await fetch(`${BASE}/api/impostor/salas`, { method: 'POST', headers: { origin: ORIGEN }, body: JSON.stringify({ nombre: 'Anfitriona' }) })).json();
   check(/^[A-Z]{5}$/.test(creada.codigo) && typeof creada.token === 'string' && creada.token.length === 32, 'respuesta de crear sala rara');
   const { codigo } = creada;
 
@@ -310,7 +311,7 @@ async function principal() {
 
   /* ---------- modo a distancia: pistas escritas y chat ---------- */
   {
-    const sala2 = await (await fetch(`${BASE}/api/impostor/salas`, { method: 'POST', body: JSON.stringify({ nombre: 'Moderadora' }) })).json();
+    const sala2 = await (await fetch(`${BASE}/api/impostor/salas`, { method: 'POST', headers: { origin: ORIGEN }, body: JSON.stringify({ nombre: 'Moderadora' }) })).json();
     const ju = [new Jugador(sala2.codigo, { nombre: 'Moderadora', token: sala2.token })];
     for (let i = 1; i <= 5; i++) ju.push(new Jugador(sala2.codigo, { nombre: `Remoto ${i}` }));
     for (const j of ju) await j.abrir();

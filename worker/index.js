@@ -25,6 +25,14 @@ function json(cuerpo, estado = 200) {
   return new Response(JSON.stringify(cuerpo), { status: estado, headers: JSON_HEADERS });
 }
 
+function origenPermitido(request, env) {
+  const origen = request.headers.get('origin');
+  if (origen === 'https://decidelo.app' || origen === 'https://www.decidelo.app') return true;
+  if (env.IMPOSTOR_DESARROLLO !== '1' || !origen) return false;
+  const puerto = /^http:\/\/localhost:(\d{1,5})$/.exec(origen)?.[1];
+  return puerto !== undefined && Number(puerto) <= 65535;
+}
+
 function salaDe(env, codigo) {
   return env.SALAS.get(env.SALAS.idFromName(codigo));
 }
@@ -53,6 +61,7 @@ export default {
     // Crear sala
     if (partes.length === 3) {
       if (request.method !== 'POST') return json({ error: 'metodo' }, 405);
+      if (!origenPermitido(request, env)) return json({ error: 'origen' }, 403);
       if (!(await pasaLimite(env, request, 'LIMITE_SALAS'))) {
         return json({ error: 'limite', mensaje: 'Demasiadas salas creadas desde tu red. Prueba en un minuto.' }, 429);
       }
@@ -78,6 +87,7 @@ export default {
     // WebSocket de una sala
     if (partes.length === 5 && partes[4] === 'ws') {
       if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'upgrade' }, 426);
+      if (!origenPermitido(request, env)) return json({ error: 'origen' }, 403);
       const codigo = normalizarCodigo(partes[3]);
       if (!codigo) return json({ error: 'codigo', mensaje: 'Código de sala no válido.' }, 400);
       if (!(await pasaLimite(env, request, 'LIMITE_CONEXIONES'))) {
