@@ -97,6 +97,20 @@ Ordenados por valor frente a esfuerzo. Al resolver uno, se mueve a la tabla que 
 6. Añadir Dependabot y un paso de revisión de dependencias al CI.
 7. Una prueba que vigile las cabeceras de `_headers`, como la de CR7.
 8. Reglas personalizadas en la zona (por ejemplo, límite de peticiones adicional sobre `/api/*`). Hoy no hay ninguna.
+9. **Tope de tamaño al descomprimir el `.xlsx`** (por ejemplo, 20 MB descomprimido y límite de entradas del ZIP) en `amigo-secreto-xlsx.js`. Prioridad baja: solo afecta a quien abre el archivo.
+
+## XML y XXE (revisado 2026-11-28)
+
+**Conclusión: no hay XXE en el servidor; hay un parser de XML en el navegador.** El Worker (`worker/index.js`) solo recibe JSON.
+
+| Dónde | Qué hace | Riesgo |
+| --- | --- | --- |
+| `src/scripts/amigo-secreto-xlsx.js` | Lee un `.xlsx` que la persona elige (un ZIP con XML) y lo analiza con `DOMParser` en **su propio navegador**; toma tres columnas de la primera hoja | **Bajo.** Los navegadores no resuelven entidades externas, así que no hay XXE. Los textos se pintan con `textContent`, no con `innerHTML` (regla del proyecto), así que no hay XSS |
+| Mismo archivo, función `inflar` | Descomprime con `DecompressionStream` **sin tope de tamaño** | **Bajo.** Un ZIP malicioso ("bomba de descompresión") podría agotar la memoria de la pestaña de quien lo abre. Solo afecta a quien elige ese archivo |
+
+Mejora anotada en §7 (pendiente de código, prioridad baja).
+
+**Cloudflare:** no hay un ajuste gratuito que configure parsers de XML. XXE se evita en el parser. En este repo no hace falta una regla de zona, porque ningún endpoint acepta XML.
 
 ## Sin verificar
 
@@ -114,3 +128,4 @@ No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 | Fecha | Cambio |
 | --- | --- |
 | 2026-11-28 | Primera versión. SSL a strict, TLS mínimo 1.2 y DNSSEC activado (pendiente de confirmar). |
+| 2026-11-28 | Añadida la revisión de XML y XXE. |
