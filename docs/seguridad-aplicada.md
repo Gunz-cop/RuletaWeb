@@ -97,6 +97,8 @@ Ordenados por valor frente a esfuerzo. Al resolver uno, se mueve a la tabla que 
 6. Añadir Dependabot y un paso de revisión de dependencias al CI.
 7. Una prueba que vigile las cabeceras de `_headers`, como la de CR7.
 8. Reglas personalizadas en la zona (por ejemplo, límite de peticiones adicional sobre `/api/*`). Hoy no hay ninguna.
+10. **Quitar `NODE_TLS_REJECT_UNAUTHORIZED = '0'` de `scripts/google-indexing.js`** (prioridad media; el script es manual). Si falla por certificados, arreglar el origen del problema (certificado de la red o proxy) y no desactivar la verificación.
+11. **Añadir `service-account.json` al `.gitignore`** (prioridad media, cambio de una línea). Si algún día se subió, la clave debe considerarse comprometida y rotarse.
 9. **Tope de tamaño al descomprimir el `.xlsx`** (por ejemplo, 20 MB descomprimido y límite de entradas del ZIP) en `amigo-secreto-xlsx.js`. Prioridad baja: solo afecta a quien abre el archivo.
 
 ## XML y XXE (revisado 2026-11-28)
@@ -111,6 +113,15 @@ Ordenados por valor frente a esfuerzo. Al resolver uno, se mueve a la tabla que 
 Mejora anotada en §7 (pendiente de código, prioridad baja).
 
 **Cloudflare:** no hay un ajuste gratuito que configure parsers de XML. XXE se evita en el parser. En este repo no hace falta una regla de zona, porque ningún endpoint acepta XML.
+
+## Identidad: JWT, SAML y SSO (revisado 2026-11-28)
+
+**Este sitio no tiene inicio de sesión**, así que no usa JWT, SAML ni SSO para personas. Hay un único uso de JWT, y es de salida:
+
+| Dónde | Qué hace | Riesgo |
+| --- | --- | --- |
+| `scripts/google-indexing.js` (`npm run index`, manual; no corre en el build ni en el CI) | Firma a mano un JWT RS256 con la clave de una cuenta de servicio de Google para avisar a la API de indexación | **Medio. El script desactiva la verificación TLS:** `process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'`. Con eso, quien intercepte la conexión podría robar el token o hacerse pasar por Google. Debe quitarse |
+| Credencial | Se lee de `service-account.json` o de las variables `GOOGLE_CLIENT_EMAIL` y `GOOGLE_PRIVATE_KEY` (también carga un `.env`) | `.env*` está en `.gitignore`, pero **`service-account.json` no lo está**. Hoy no está versionado (comprobado con `git ls-files`), pero un `git add -A` lo subiría. Añadirlo al `.gitignore` |
 
 ## Sin verificar
 
@@ -129,3 +140,4 @@ No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 | --- | --- |
 | 2026-11-28 | Primera versión. SSL a strict, TLS mínimo 1.2 y DNSSEC activado (pendiente de confirmar). |
 | 2026-11-28 | Añadida la revisión de XML y XXE. |
+| 2026-11-28 | Anotado el uso de JWT de salida y la verificación TLS desactivada en `google-indexing.js`. |
