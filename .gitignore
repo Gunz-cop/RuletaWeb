@@ -4,6 +4,7 @@
 !.dev.vars.example
 .env*
 !.env.example
+service-account.json
 
 # Build output
 dist/
