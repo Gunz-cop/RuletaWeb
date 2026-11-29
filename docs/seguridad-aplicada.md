@@ -143,6 +143,12 @@ Ordenados por valor frente a esfuerzo. Al resolver uno, se mueve a la tabla que 
 | `scripts/google-indexing.js` (`npm run index`, manual; no corre en el build ni en el CI) | Firma a mano un JWT RS256 con la clave de una cuenta de servicio de Google para avisar a la API de indexación | El script usa la verificación TLS de Node (ver §5) |
 | Credencial | Se lee de `service-account.json` o de las variables `GOOGLE_CLIENT_EMAIL` y `GOOGLE_PRIVATE_KEY` (también carga un `.env`) | `.env*` y `service-account.json` están en `.gitignore` (ver §5) |
 
+## Regla: HSTS con `includeSubDomains` y subdominios nuevos
+
+Este sitio envía `Strict-Transport-Security` con `includeSubDomains` en `public/_headers`. Los navegadores que lo han visto **obligan a usar HTTPS en el dominio y en todos sus subdominios** durante la duración de `max-age`, y sin opción de «continuar de todos modos» si el certificado falla. No se puede retirar a los visitantes que ya lo guardaron: solo caduca (o se renueva con `max-age=0` cuando vuelven a visitar el sitio por HTTPS).
+
+**Antes de crear cualquier subdominio** (por ejemplo `dev.`, `panel.`, `staging.`): comprobar que sirve HTTPS con un certificado válido. En Cloudflare, el certificado gratuito cubre el dominio y **un solo nivel** de subdominio (`panel.dominio.com` sí; `a.panel.dominio.com` no, saldría con error de certificado y quedaría inaccesible). Un servidor propio solo con HTTP, un panel de una máquina local o un host de un tercero sin HTTPS dejarían de abrirse en los navegadores que ya visitaron el sitio. No añadir `preload` sin una decisión expresa del dueño.
+
 ## Sin verificar
 
 No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
