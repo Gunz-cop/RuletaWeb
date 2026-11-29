@@ -45,7 +45,7 @@ Definidas en `public/_headers` para todas las rutas. Hoy no hay una prueba que l
 
 | Cabecera | Valor |
 | --- | --- |
-| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`. **2026-11-28 · pendiente de auditoría** |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains`. **2026-11-28 · auditado y aprobado (2026-11-29)** |
 | `X-Content-Type-Options` | `nosniff` |
 | `X-Frame-Options` | `SAMEORIGIN` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
@@ -60,7 +60,7 @@ Controles confirmados en `worker/index.js` y `worker/sala.js`. Detalle de protoc
 
 | Control | Estado |
 | --- | --- |
-| Lista de orígenes para crear salas y abrir WebSockets en `worker/index.js` | Solo `https://decidelo.app` y `https://www.decidelo.app`. **2026-11-28 · pendiente de auditoría** |
+| Lista de orígenes para crear salas y abrir WebSockets en `worker/index.js` | Solo `https://decidelo.app` y `https://www.decidelo.app`. **2026-11-28 · auditado y aprobado (2026-11-29)** |
 | Sin cuentas: ningún dato personal; solo un nombre de jugador normalizado | Por diseño |
 | Límite por IP al crear salas (10 por minuto) y al abrir WebSockets (60 por minuto), con respuesta 429 | Aplicado |
 | El código de sala lo elige el servidor (aleatorio) y se normaliza antes de usarlo | Aplicado |
@@ -81,9 +81,9 @@ Los navegadores envían `Origin` al abrir el WebSocket y al hacer el POST de cre
 | Dependencias de producción: solo `astro` y `@astrojs/sitemap`. Los avisos de `npm audit` (`svgo`, `miniflare`) son de build y no llegan al navegador; no se usa `audit fix --force` (`AGENTS.md` §5) | Aceptado y documentado |
 | CI en GitHub Actions (`ci.yml`): `npm test` y `npm run test:estado` | Aplicado |
 | `package-lock.json` versionado | Aplicado |
-| Verificación TLS en el script manual `scripts/google-indexing.js` | Eliminada la asignación que desactivaba la verificación de Node. **2026-11-28 · pendiente de auditoría** |
-| Exclusión de `service-account.json` | Añadida a `.gitignore`. `git ls-files` no encontró archivos versionados con ese nombre. **2026-11-28 · pendiente de auditoría** |
-| Límites de importación XLSX en Amigo Secreto | Máximo de 1024 entradas y 20 MiB de tamaño sin comprimir acumulado en el directorio central. Se cancela el flujo si supera el tamaño declarado de la entrada. El error usa el aviso existente que sugiere guardarlo como CSV. **2026-11-28 · pendiente de auditoría** |
+| Verificación TLS en el script manual `scripts/google-indexing.js` | Eliminada la asignación que desactivaba la verificación de Node. **2026-11-28 · auditado y aprobado (2026-11-29)** |
+| Exclusión de `service-account.json` | Añadida a `.gitignore`. `git ls-files` no encontró archivos versionados con ese nombre. **2026-11-28 · auditado y aprobado (2026-11-29)** |
+| Límites de importación XLSX en Amigo Secreto | Máximo de 1024 entradas y 20 MiB de tamaño sin comprimir acumulado en el directorio central. Se cancela el flujo si supera el tamaño declarado de la entrada. El error usa el aviso existente que sugiere guardarlo como CSV. **2026-11-28 · auditado y aprobado (2026-11-29)** |
 | Dependabot (`.github/dependabot.yml`) | **No existe** |
 
 ## 6. Cambios de esta revisión (2026-11-28)
@@ -92,6 +92,26 @@ Los navegadores envían `Origin` al abrir el WebSocket y al hacer el POST de cre
 - TLS mínimo de 1.0 a 1.2.
 - DNSSEC activado (`pending`, a la espera del DS).
 - Comprobado después: `https://decidelo.app` responde 200, `www` redirige con 301 y `http://` redirige con 301.
+
+## 6b. Auditoría y verificación en producción (2026-11-29)
+
+La hizo un auditor distinto de quien implementó (implementó Codex). Se ejecutó la batería completa (`npm test`, código 0) y `test:sala` contra el Worker real (22 sockets, partida completa, hibernación y reconexión). Se reprodujo el `Origin` con el Worker en local sin la variable de desarrollo, y el tope del XLSX con ZIP fabricados: en `main` una «bomba» de 200 MB y otra que miente sobre su tamaño se aceptaban; en la rama se rechazan las dos, y un archivo legítimo de 15 MB sigue aceptándose. Integrado a `main` el 2026-11-29 y comprobado en producción:
+
+| Qué | Resultado |
+| --- | --- |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` |
+| `POST /api/impostor/salas` con `Origin` ajeno y sin `Origin` (5 intentos) | 403 `origen` |
+| `POST` con `Origin: https://decidelo.app` y cuerpo vacío | Pasa el filtro y responde 400 «Escribe tu nombre» (no crea sala) |
+| WebSocket con `Origin` ajeno y sin `Origin` | 403 |
+| WebSocket con `Origin: https://decidelo.app` | 101 |
+| Sin `Upgrade` | 426 (sin cambios) |
+| `/`, `/ruleta`, `/impostor`, `/amigo-secreto`, `/moneda` | 200 |
+
+**Incidentes de la verificación (del auditor):**
+1. Durante la prueba se creó **una sala real** en producción (`POST` sin `Origin` que devolvió 201). Las salas se borran solas a las 6 horas sin actividad; no requiere acción.
+2. Ese 201 ocurrió dentro del primer minuto tras el despliegue, con el filtro ya activo en otras peticiones. Cinco repeticiones posteriores dieron 403. Lo más probable es que la nueva versión del Worker no estuviera propagada del todo en ese instante; no se pudo demostrar.
+
+**No verificado:** el Excel real de un usuario con el tope en un navegador de producción, y el botón «importar» de Amigo Secreto de extremo a extremo. HSTS con `includeSubDomains` queda comprometido para los navegadores que ya lo vieron durante un año; los subdominios conocidos (`www`, el CNAME de verificación de Bing y `cf-bounce` para correo) no sirven web sin HTTPS.
 
 ## 7. Pendientes
 
@@ -129,7 +149,7 @@ No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 
 - Inventario DNS actual de la zona por consulta directa. Para HSTS se usó el inventario registrado y se comprobó el HTTPS público de los dos hosts conocidos.
 - Llamada autenticada a la API de indexación de Google con la verificación TLS de Node.
-- Cabecera HSTS nueva en producción y prueba manual de la sala con dos navegadores.
+- Prueba manual de una partida del Impostor con dos navegadores reales en producción.
 - Aplicaciones y políticas de Cloudflare Access (el token no mostró ese permiso).
 - Reglas del WAF a nivel de cuenta y ajustes de Bot Fight Mode.
 - Revisión línea por línea de `worker/sala.js` y de la lógica de `src/scripts/impostor-logica.js`.
@@ -144,4 +164,5 @@ No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 | 2026-11-28 | Primera versión. SSL a strict, TLS mínimo 1.2 y DNSSEC activado (pendiente de confirmar). |
 | 2026-11-28 | Añadida la revisión de XML y XXE. |
 | 2026-11-28 | Anotado el uso de JWT de salida y la verificación TLS desactivada en `google-indexing.js`. |
-| 2026-11-28 | Implementados los controles de Origin, TLS de indexación, exclusión de la credencial, límites de XLSX y HSTS con `includeSubDomains`. Pendientes de auditoría. |
+| 2026-11-29 | Auditados, integrados a `main` y verificados en producción (Origin, HSTS con subdominios, tope de XLSX probado fuera de producción). |
+| 2026-11-28 | Implementados los controles de Origin, TLS de indexación, exclusión de la credencial, límites de XLSX y HSTS con `includeSubDomains`. auditados y aprobados (2026-11-29). |
