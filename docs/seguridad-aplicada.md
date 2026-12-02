@@ -71,6 +71,8 @@ Controles confirmados en `worker/index.js` y `worker/sala.js`. Detalle de protoc
 | La sala se borra sola a las 6 horas sin actividad (alarma del Durable Object) | Aplicado |
 | El servidor no decide reglas del juego; solo guarda y reenvía | Por diseño |
 
+**Regla: cada binding `ratelimits` de la cuenta necesita un `namespace_id` propio.** El número es único por cuenta de Cloudflare, no por Worker: si dos Workers lo repiten, es probable que compartan contadores y los visitantes de un sitio gasten el cupo del otro. `LIMITE_SALAS` usa `730101` y `LIMITE_CONEXIONES` usa `730102` (antes `1001` y `1002`, que también usa otro Worker de la cuenta). No reutilizar estos números en otros Workers. Cambiar un `namespace_id` reinicia sus contadores, lo cual es inocuo (los contadores duran 60 s). Que el contador deje de compartirse solo se confirma en producción, tras el despliegue.
+
 Los navegadores envían `Origin` al abrir el WebSocket y al hacer el POST de creación. Ambas rutas devuelven 403 si falta la cabecera o el valor queda fuera de la lista. Los clientes de línea de comandos deben enviarla explícitamente. `npm run preview:cf` arranca Wrangler en local con `IMPOSTOR_DESARROLLO=1` y permite `http://localhost:<puerto>`. Abre la vista previa con `localhost` en el navegador.
 
 ## 5. Datos, privacidad y cadena de suministro
@@ -171,4 +173,5 @@ No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 | 2026-11-28 | Añadida la revisión de XML y XXE. |
 | 2026-11-28 | Anotado el uso de JWT de salida y la verificación TLS desactivada en `google-indexing.js`. |
 | 2026-11-29 | Auditados, integrados a `main` y verificados en producción (Origin, HSTS con subdominios, tope de XLSX probado fuera de producción). |
+| 2026-12-02 | `namespace_id` de los límites de peticiones cambiados de `1001`/`1002` a `730101`/`730102` para no compartir contadores con otro Worker de la cuenta. **Pendiente de auditoría, sin desplegar.** |
 | 2026-11-28 | Implementados los controles de Origin, TLS de indexación, exclusión de la credencial, límites de XLSX y HSTS con `includeSubDomains`. auditados y aprobados (2026-11-29). |
