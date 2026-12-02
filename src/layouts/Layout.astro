@@ -96,7 +96,7 @@ const siteUrl = 'https://decidelo.app';
 
   <Footer />
 
-  {/* Scroll Progress Script */}
+  {/* Scroll Progress + Scroll Reveal Script */}
   <script>
     const progressBar = document.getElementById('scroll-progress');
     if (progressBar) {
@@ -107,10 +107,9 @@ const siteUrl = 'https://decidelo.app';
         progressBar.style.width = `${scrollPercent}%`;
       }, { passive: true });
     }
-  </script>
 
-  {/* Scroll Reveal Script */}
-  <script>
+    // Un solo <script> (y por tanto un solo archivo en /_astro/): sin
+    // 'unsafe-inline' cada script de Astro es una petición aparte.
     (function initScrollReveal() {
       const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (prefersReducedMotion) {

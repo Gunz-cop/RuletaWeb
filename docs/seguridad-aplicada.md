@@ -41,7 +41,7 @@ Se cambia en el panel o por la API, no en el repo. Valores leídos de la API el 
 
 ## 3. Cabeceras de seguridad (en el repo)
 
-Definidas en `public/_headers` para todas las rutas. Hoy no hay una prueba que las vigile.
+Definidas en `public/_headers` para todas las rutas que sirve Cloudflare desde `dist/` (páginas, `/_astro/*`, imágenes, 404 y redirecciones del propio servicio de archivos). `tests/csp.test.mjs` vigila la CSP y que el HTML construido no tenga código en línea; corre dentro de `npm test`. **Rama `seguridad/ruleta-csp`: pendiente de auditoría, sin desplegar.**
 
 | Cabecera | Valor |
 | --- | --- |
@@ -50,7 +50,16 @@ Definidas en `public/_headers` para todas las rutas. Hoy no hay una prueba que l
 | `X-Frame-Options` | `SAMEORIGIN` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `Permissions-Policy` | Cámara, micrófono, geolocalización y pagos desactivados |
-| `Content-Security-Policy` | **No definida** (ver §7) |
+| `Content-Security-Policy` | Una sola línea (356 caracteres; el límite de Cloudflare es 2000), **sin hashes y sin `'unsafe-inline'` ni `'unsafe-eval'` en `script-src`**: `default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self' wss://decidelo.app https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'`. **Pendiente de auditoría, sin desplegar** |
+
+### CSP: cómo se sostiene y por qué así
+
+- **Sin código en línea en el HTML.** Se eligió eliminarlo (como en CR7) en vez de poner hashes por página en `_headers`: el sitio tiene 68 páginas y el límite de Cloudflare es de 100 reglas, además de que cada edición de un script cambiaría el hash. `astro.config.mjs` fija `build.inlineStylesheets: 'never'` y `vite.build.assetsInlineLimit: 0`; el único `<script is:inline>` que había (el respaldo ES5 de Amigo Secreto) pasó a `public/amigo-secreto-respaldo.js`, y los dos scripts del `Layout` se unieron en uno. Quedan `<script type="application/ld+json">` (bloques de datos que el navegador no ejecuta, la CSP no los cuenta).
+- **Coste de rendimiento (medido en el build, no en red real).** HTML de las 68 páginas: 2 880 140 → 2 665 043 bytes (−7,5 %). Por página, el HTML baja unos 3 KB (≈1 KB comprimido; el artículo de amigo-secreto y los números, más). A cambio, las hojas pequeñas que Astro metía en el HTML (p. ej. `HubGrid`, `SeoArticle`) y los scripts de `Layout` ahora son archivos en `/_astro/` con caché inmutable de un año: en la primera visita hay 2 peticiones de CSS y 1 de JS más (por ejemplo, la ruleta pasa de 2 CSS + 1 JS a 4 CSS + 2 JS; los scripts son módulos diferidos y no bloquean el pintado, las hojas sí) y después ninguna, por la caché `/_astro/*` ya existente. El CSS total pasa de 160 211 a 176 066 bytes en `dist/_astro` (se repiten los trozos compartidos ya no duplicados dentro de cada HTML). El orden de la cascada es idéntico en las 68 páginas (comparado antes y después, regla por regla, en orden de documento).
+- **`style-src-attr 'unsafe-inline'` es deuda conocida.** Hay unos 1 600 atributos `style="…"` en el marcado (variables CSS por elemento y similares). Quitarlos exige tocar diseño y marcado de todas las herramientas; no se hizo. Efecto: un atacante que inyecte HTML podría poner estilos en un elemento, pero no ejecutar script. `style-src` (hojas y `<style>`) sí está cerrado a `'self'` y Google Fonts. El JS del sitio cambia estilos con `element.style.x = …`, que la CSP no restringe.
+- **`wss://decidelo.app` explícito en `connect-src`.** `'self'` ya cubre el WebSocket en navegadores modernos; Safari anterior a 15.4 no lo hacía.
+- **Cloudflare Web Analytics.** Los dos orígenes del beacon están permitidos por decisión del dueño. El beacon no se ve en el repo: lo inyecta Cloudflare.
+- **Respuestas del Worker (`/api/*`).** `public/_headers` no llega a ellas. `worker/index.js` añade a cada respuesta JSON (200, 201, 400, 403, 404, 405, 426, 429, 500, 503) `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` y HSTS. **Sin CSP quedan:** la respuesta `101` de la subida a WebSocket (lleva el socket dentro y no es un documento; no se reconstruye para no perderlo) y cualquier respuesta que el propio Cloudflare genere antes de llegar al Worker o al servicio de archivos (páginas de error de la plataforma, la redirección 301 de `www` hecha por la zona).
 
 El inventario de zona del 2026-11-28 identifica a `www` como único subdominio. Una comprobación pública por HTTPS el mismo día devolvió 200 para el dominio raíz y 301 para `www`, con destino `https://decidelo.app/`.
 
@@ -118,10 +127,10 @@ La hizo un auditor distinto de quien implementó (implementó Codex). Se ejecut�
 Ordenados por valor frente a esfuerzo. Al resolver uno, se mueve a la tabla que corresponda con su fecha.
 
 1. Confirmar que DNSSEC pasó a `active` y anotar la fecha.
-2. Definir una CSP (hoy no hay). Cambio de código; hay que contar con los scripts en línea de Astro.
+2. ~~Definir una CSP~~ Hecho en la rama `seguridad/ruleta-csp` (§3), **pendiente de auditoría y de desplegar**. Queda la deuda de `style-src-attr 'unsafe-inline'` (atributos `style=""`) y, cuando haya tiempo, valorar un modo `Content-Security-Policy-Report-Only` en producción antes de dar la política por buena.
 3. Decidir si se desactivan `workers_dev` y `preview_urls` para no tener una copia en otra dirección. Cuidado: el nombre `azares` está atado al dominio.
 4. Añadir Dependabot y un paso de revisión de dependencias al CI.
-5. Una prueba que vigile las cabeceras de `_headers`, como la de CR7.
+5. ~~Una prueba que vigile las cabeceras de `_headers`~~ Para la CSP existe `tests/csp.test.mjs` (en la misma rama). Las demás cabeceras solo se comprueban por nombre.
 6. Reglas personalizadas en la zona (por ejemplo, límite de peticiones adicional sobre `/api/*`). Hoy no hay ninguna.
 
 ## XML y XXE (revisado 2026-11-28)
@@ -153,6 +162,8 @@ Este sitio envía `Strict-Transport-Security` con `includeSubDomains` en `public
 
 No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 
+- **CSP (rama `seguridad/ruleta-csp`).** Probada solo en Chromium (Playwright) contra `wrangler dev` con el `dist/` construido: 64 cargas de página (16 páginas × 1280 y 390 px × claro y oscuro), 171 clics y una sala del Impostor creada y unida desde dos navegadores por WebSocket, con 0 eventos `securitypolicyviolation` y 0 errores de CSP en consola; un `<script>` en línea, `onerror=`, `javascript:`, `eval`, `new Function`, un script ajeno y un `<style>` inyectado quedan bloqueados. **No se verificó:** Safari ni Firefox (el WebSocket bajo `connect-src` en Safari anterior a 15.4); si Cloudflare, al desplegar, **inyecta algo propio** (el beacon de Web Analytics, Rocket Loader, Email Address Obfuscation, scripts de Bot Management) que la política bloquee; si la **caché de borde** sirve páginas viejas con la CSP nueva o al revés durante el despliegue; el **beacon** real (la red externa estaba bloqueada en la prueba: `static.cloudflareinsights.com` y `cloudflareinsights.com` solo se comprobaron como texto de la política); Google Fonts reales (también bloqueados en la prueba); y el WebSocket contra `decidelo.app` real (se probó contra `localhost`, que lo cubre `'self'`, no `wss://decidelo.app`).
+
 - Inventario DNS actual de la zona por consulta directa. Para HSTS se usó el inventario registrado y se comprobó el HTTPS público de los dos hosts conocidos.
 - Llamada autenticada a la API de indexación de Google con la verificación TLS de Node.
 - Prueba manual de una partida del Impostor con dos navegadores reales en producción.
@@ -171,4 +182,5 @@ No se comprobó en esta revisión; no se debe dar por aplicado ni por ausente:
 | 2026-11-28 | Añadida la revisión de XML y XXE. |
 | 2026-11-28 | Anotado el uso de JWT de salida y la verificación TLS desactivada en `google-indexing.js`. |
 | 2026-11-29 | Auditados, integrados a `main` y verificados en producción (Origin, HSTS con subdominios, tope de XLSX probado fuera de producción). |
+| 2026-12-02 | CSP sin `unsafe-inline` ni `unsafe-eval` en `script-src` (sin hashes: se eliminó el código en línea), cabeceras de seguridad en las respuestas JSON del Worker y prueba `tests/csp.test.mjs`. Rama `seguridad/ruleta-csp`: **pendiente de auditoría, sin desplegar**. |
 | 2026-11-28 | Implementados los controles de Origin, TLS de indexación, exclusión de la credencial, límites de XLSX y HSTS con `includeSubDomains`. auditados y aprobados (2026-11-29). |

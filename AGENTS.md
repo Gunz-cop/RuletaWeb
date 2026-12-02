@@ -71,6 +71,14 @@ romperse en silencio en un sitio sin backend, y corren en CI en cada push.
 
 ### Qué comprueban los tests
 
+`tests/csp.test.mjs` (en `npm test`) vigila la Content-Security-Policy de
+`public/_headers` y que el HTML construido **no lleve `<script>` ni `<style>`
+en línea, ni `on*=`, ni `javascript:`**. La política no usa hashes: por eso
+`astro.config.mjs` fija `inlineStylesheets: 'never'` y `assetsInlineLimit: 0`.
+Un script nuevo va siempre a archivo (`src/scripts/` o, si debe ser ES5 sin
+bundler, `public/` con `<script is:inline src>`), y un evento se engancha con
+`addEventListener`, nunca con `onclick=`. Ver `docs/seguridad-aplicada.md` §3.
+
 `scripts/token-parity.mjs` compara los tokens de `:root` en `global.css`
 con los del `@theme` de `tailwind.css`. Los nombres no coinciden entre los
 dos archivos, así que la correspondencia va escrita en el propio script. Si
@@ -89,8 +97,9 @@ el nombre disputado a uno de los dos, no taparla con especificidad.
 
 `scripts/css-snapshot.mjs` recoge, página por página, todas las reglas que
 el navegador va a aplicar, y las compara con `tests/css-snapshots/`. Recoge
-tanto las hojas enlazadas con `<link>` como el `<style>` que Astro inlinea:
-con `inlineStylesheets: 'auto'`, una hoja que baja de 4 KB deja de existir
+tanto las hojas enlazadas con `<link>` como el `<style>` que Astro inlinea
+(hoy, con `inlineStylesheets: 'never'`, no debería haber ninguno; la prueba de
+CSP lo exige): con `'auto'`, una hoja que baja de 4 KB deja de existir
 como archivo y viaja dentro del HTML. **Mirar solo `dist/_astro/*.css`
 engaña**: una página puede quedarse sin su `.css` y estar perfecta.
 
